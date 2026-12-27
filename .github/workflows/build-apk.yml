@@ -1,0 +1,110 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "*.zip"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android 37 SDK
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.3.1"
+          cache-provider: basic
+
+      - name: Extract ZIP
+        run: |
+          mkdir -p source
+          ZIP=$(ls -t *.zip | head -n 1)
+          test -n "$ZIP"
+          unzip -q "$ZIP" -d source
+          SETTINGS=$(find source -name settings.gradle.kts | head -n 1)
+          test -n "$SETTINGS"
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - name: Prepare local files
+        run: |
+          printf 'GEMINI_API_KEY="placeholder"\n' > "$PROJECT_DIR/.env"
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$PROJECT_DIR/debug.keystore" \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --stacktrace --no-configuration-cache
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          cp "$APK" dist/SmartDocumentEditor-debug.apk
+          ls -lh dist/SmartDocumentEditor-debug.apk
+          sha256sum dist/SmartDocumentEditor-debug.apk | tee dist/SmartDocumentEditor-debug.apk.sha256
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartDocumentEditor-APK
+          path: |
+            dist/SmartDocumentEditor-debug.apk
+            dist/SmartDocumentEditor-debug.apk.sha256
+          if-no-files-found: error
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="أحدث بناء تلقائي (commit ${GITHUB_SHA}).
+
+          التثبيت على أندرويد:
+          1. نزّل ملف SmartDocumentEditor-debug.apk من هذه الصفحة على جوالك.
+          2. افتح الملف، واسمح بالتثبيت من المتصفح/مدير الملفات إذا طلب النظام ذلك.
+          3. اضغط تثبيت. هذا بناء debug موقّع بمفتاح تصحيح، وليس نسخة متجر."
+          if gh release view apk-latest >/dev/null 2>&1; then
+            gh release edit apk-latest \
+              --title "Smart Document Editor APK (أحدث بناء)" \
+              --notes "$NOTES"
+          else
+            gh release create apk-latest \
+              --title "Smart Document Editor APK (أحدث بناء)" \
+              --notes "$NOTES" \
+              --target "$GITHUB_SHA"
+          fi
+          gh release upload apk-latest \
+            dist/SmartDocumentEditor-debug.apk \
+            dist/SmartDocumentEditor-debug.apk.sha256 \
+            --clobber
+          gh release view apk-latest
