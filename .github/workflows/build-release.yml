@@ -54,10 +54,10 @@ jobs:
       - name: Prepare local files
         run: |
           printf 'GEMINI_API_KEY="placeholder"\n' > "$PROJECT_DIR/.env"
-          if [ -f smartdoc-release.p12 ]; then
-            cp smartdoc-release.p12 "$PROJECT_DIR/my-upload-key.jks"
-          elif [ -f signing/my-upload-key.jks ]; then
+          if [ -f signing/my-upload-key.jks ]; then
             cp signing/my-upload-key.jks "$PROJECT_DIR/my-upload-key.jks"
+          elif [ -f smartdoc-release.p12 ]; then
+            cp smartdoc-release.p12 "$PROJECT_DIR/my-upload-key.jks"
           else
             mkdir -p signing
             keytool -genkeypair -v \
