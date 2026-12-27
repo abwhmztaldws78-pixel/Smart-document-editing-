@@ -1,0 +1,104 @@
+name: Build Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-release.yml"
+      - "*.zip"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android 37 SDK
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.3.1"
+          cache-provider: basic
+
+      - name: Extract ZIP
+        run: |
+          mkdir -p source
+          ZIP=$(ls -t *.zip | head -n 1)
+          test -n "$ZIP"
+          unzip -q "$ZIP" -d source
+          SETTINGS=$(find source -name settings.gradle.kts | head -n 1)
+          test -n "$SETTINGS"
+          echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+
+      - name: Prepare local files
+        run: |
+          printf 'GEMINI_API_KEY="placeholder"\n' > "$PROJECT_DIR/.env"
+          keytool -genkeypair -v \
+            -keystore "$PROJECT_DIR/my-upload-key.jks" \
+            -storepass android \
+            -keypass android \
+            -alias upload \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Smart Document Editor,O=Smart Document Editor,C=US"
+
+      - name: Build release APK
+        env:
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: |
+          export KEYSTORE_PATH="$GITHUB_WORKSPACE/$PROJECT_DIR/my-upload-key.jks"
+          cd "$PROJECT_DIR"
+          gradle assembleRelease --stacktrace --no-configuration-cache
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK="$(find "$PROJECT_DIR/app/build/outputs/apk/release" -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          cp "$APK" dist/SmartDocumentEditor-release.apk
+          ls -lh dist/SmartDocumentEditor-release.apk
+          sha256sum dist/SmartDocumentEditor-release.apk | tee dist/SmartDocumentEditor-release.apk.sha256
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartDocumentEditor-Release-APK
+          path: |
+            dist/SmartDocumentEditor-release.apk
+            dist/SmartDocumentEditor-release.apk.sha256
+          if-no-files-found: error
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view apk-latest >/dev/null 2>&1; then
+            echo "Release apk-latest exists; adding release APK asset."
+          else
+            gh release create apk-latest \
+              --title "Smart Document Editor APK (أحدث بناء)" \
+              --notes "أحدث بناء تلقائي (commit ${GITHUB_SHA})." \
+              --target "$GITHUB_SHA"
+          fi
+          gh release upload apk-latest \
+            dist/SmartDocumentEditor-release.apk \
+            dist/SmartDocumentEditor-release.apk.sha256 \
+            --clobber
+          gh release view apk-latest
