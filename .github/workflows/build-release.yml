@@ -54,8 +54,12 @@ jobs:
       - name: Prepare local files
         run: |
           printf 'GEMINI_API_KEY="placeholder"\n' > "$PROJECT_DIR/.env"
-          mkdir -p signing
-          if [ ! -f signing/my-upload-key.jks ]; then
+          if [ -f smartdoc-release.jks ]; then
+            cp smartdoc-release.jks "$PROJECT_DIR/my-upload-key.jks"
+          elif [ -f signing/my-upload-key.jks ]; then
+            cp signing/my-upload-key.jks "$PROJECT_DIR/my-upload-key.jks"
+          else
+            mkdir -p signing
             keytool -genkeypair -v \
               -keystore signing/my-upload-key.jks \
               -storepass android \
@@ -63,8 +67,8 @@ jobs:
               -alias upload \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Smart Document Editor,O=Smart Document Editor,C=US"
+            cp signing/my-upload-key.jks "$PROJECT_DIR/my-upload-key.jks"
           fi
-          cp signing/my-upload-key.jks "$PROJECT_DIR/my-upload-key.jks"
 
       - name: Build release APK
         env:
