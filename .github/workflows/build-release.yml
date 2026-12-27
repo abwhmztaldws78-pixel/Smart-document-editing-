@@ -45,16 +45,26 @@ jobs:
           test -n "$SETTINGS"
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
+      - name: Restore stable signing key
+        uses: actions/cache@v4
+        with:
+          path: signing/my-upload-key.jks
+          key: smartdoc-release-signing-key-v1
+
       - name: Prepare local files
         run: |
           printf 'GEMINI_API_KEY="placeholder"\n' > "$PROJECT_DIR/.env"
-          keytool -genkeypair -v \
-            -keystore "$PROJECT_DIR/my-upload-key.jks" \
-            -storepass android \
-            -keypass android \
-            -alias upload \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Smart Document Editor,O=Smart Document Editor,C=US"
+          mkdir -p signing
+          if [ ! -f signing/my-upload-key.jks ]; then
+            keytool -genkeypair -v \
+              -keystore signing/my-upload-key.jks \
+              -storepass android \
+              -keypass android \
+              -alias upload \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Smart Document Editor,O=Smart Document Editor,C=US"
+          fi
+          cp signing/my-upload-key.jks "$PROJECT_DIR/my-upload-key.jks"
 
       - name: Build release APK
         env:
