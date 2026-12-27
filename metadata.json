@@ -1,0 +1,6 @@
+{
+  "name": "Smart Document Editor",
+  "description": "محرر مستندات ذكي ثنائي اللغة (العربية RTL والإنجليزية) يدعم التحرير الغني وإدارة الملفات دون اتصال واستيراد وتصدير DOCX وPDF وOCR ومساعد الذكاء الاصطناعي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
